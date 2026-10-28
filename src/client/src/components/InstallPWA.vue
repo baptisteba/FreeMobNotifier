@@ -1,44 +1,45 @@
 <template>
-  <div v-if="canInstall" class="install-pwa">
+  <div v-if="canInstall" class="install-pwa" :class="{ 'install-pwa--block': block }">
     <button
+      type="button"
       @click="installPWA"
-      class="install-btn"
+      class="btn-primary install-btn"
+      :class="{ 'btn-block': block }"
       :disabled="installing"
-      title="Installer FreeMobNotifier comme application"
+      :aria-busy="installing ? 'true' : 'false'"
     >
-      <svg v-if="!installing" class="install-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <svg v-if="!installing" class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
         <polyline points="7,10 12,15 17,10"/>
         <line x1="12" y1="15" x2="12" y2="3"/>
       </svg>
-      <svg v-else class="install-icon spinning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <circle cx="12" cy="12" r="10"/>
-        <path d="M12 6v6l4 2"/>
+      <svg v-else class="btn-icon spinner install-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 12a9 9 0 1 1-6.22-8.56"/>
       </svg>
-      <span class="install-text">{{ installing ? 'Installation en cours...' : 'Installer' }}</span>
+      <span>{{ installing ? 'Installation…' : (block ? 'Installer l\'application' : 'Installer') }}</span>
     </button>
 
-    <div v-if="instructionsOpen" class="pwa-modal-overlay" @click.self="closeInstructions">
-      <div class="pwa-modal">
-        <div class="pwa-modal-header">
-          <h3>{{ instructionsTitle }}</h3>
-          <button class="pwa-modal-close" @click="closeInstructions" aria-label="Fermer">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <div v-if="instructionsOpen" class="modal-overlay" @click.self="closeInstructions" @keydown.esc="closeInstructions">
+      <div class="modal-container" role="dialog" aria-modal="true" aria-labelledby="pwa-instructions-title">
+        <div class="modal-header">
+          <h2 id="pwa-instructions-title">{{ instructionsTitle }}</h2>
+          <button type="button" class="icon-btn" @click="closeInstructions" aria-label="Fermer">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18"></line>
               <line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
           </button>
         </div>
-        <ol class="pwa-steps">
-          <li v-for="(step, i) in instructionsSteps" :key="i" class="pwa-step">
-            <span class="step-num">{{ i + 1 }}</span>
-            <span class="step-body">
-              <span v-html="step.html"></span>
-            </span>
-          </li>
-        </ol>
-        <div class="pwa-modal-footer">
-          <button class="btn btn-primary" @click="closeInstructions">J'ai compris</button>
+        <div class="modal-content">
+          <ol class="pwa-steps">
+            <li v-for="(step, i) in instructionsSteps" :key="i" class="pwa-step">
+              <span class="step-num" aria-hidden="true">{{ i + 1 }}</span>
+              <span class="step-body" v-html="step.html"></span>
+            </li>
+          </ol>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-primary" @click="closeInstructions">J'ai compris</button>
         </div>
       </div>
     </div>
@@ -50,6 +51,11 @@ const DISMISS_KEY = 'freemob-ios-install-dismissed';
 
 export default {
   name: 'InstallPWA',
+  props: {
+    // Full-width button with a longer label (used in Paramètres)
+    block: { type: Boolean, default: false }
+  },
+  emits: ['availability'],
   data() {
     return {
       canInstall: false,
@@ -57,6 +63,14 @@ export default {
       instructionsOpen: false,
       instructionsKind: 'ios' // 'ios' | 'manual-chrome' | 'manual-firefox' | 'manual-safari' | 'manual-other'
     };
+  },
+  watch: {
+    canInstall: {
+      immediate: true,
+      handler(value) {
+        this.$emit('availability', value);
+      }
+    }
   },
   computed: {
     instructionsTitle() {
@@ -189,130 +203,31 @@ export default {
   align-items: center;
 }
 
+.install-pwa--block {
+  display: block;
+}
+
 .install-btn {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 1rem;
-  background-color: var(--free-primary-color);
-  color: white;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 0.875rem;
-  font-weight: 600;
-  transition: all 0.2s ease;
-  text-decoration: none;
-}
-
-.install-btn:hover:not(:disabled) {
-  background-color: #c5000d;
-  transform: translateY(-1px);
-}
-
-.install-btn:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.install-btn:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-}
-
-.install-icon {
-  width: 1.2rem;
-  height: 1.2rem;
-  flex-shrink: 0;
-}
-
-.install-text {
   white-space: nowrap;
 }
 
-.spinning {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@media (max-width: 480px) {
-  .install-text {
-    display: none;
-  }
-  .install-btn {
-    padding: 0.5rem;
-    min-width: 2.5rem;
-    justify-content: center;
-  }
-}
-
-.pwa-modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 3000;
-  padding: 16px;
-}
-
-.pwa-modal {
-  background: var(--free-card-background);
-  color: var(--free-text-color);
-  border-radius: 12px;
-  width: 100%;
-  max-width: 440px;
-  box-shadow: 0 8px 32px var(--free-shadow);
-  overflow: hidden;
-}
-
-@media (max-width: 480px) {
-  .pwa-modal {
-    box-shadow: 0 4px 12px var(--free-shadow);
-  }
-}
-
-.pwa-modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--free-border-color);
-}
-
-.pwa-modal-header h3 {
-  margin: 0;
-  font-size: 1.1rem;
-}
-
-.pwa-modal-close {
-  background: transparent;
-  border: none;
-  color: var(--free-text-color-secondary);
-  cursor: pointer;
-  min-width: 44px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.install-spinner {
+  width: 18px;
+  height: 18px;
 }
 
 .pwa-steps {
   list-style: none;
-  padding: 20px;
   margin: 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-4);
 }
 
 .pwa-step {
   display: flex;
-  gap: 12px;
+  gap: var(--space-3);
   align-items: flex-start;
 }
 
@@ -320,25 +235,19 @@ export default {
   flex-shrink: 0;
   width: 28px;
   height: 28px;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: var(--free-primary-color);
-  color: #fff;
+  color: var(--free-on-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
 }
 
 .step-body {
   flex: 1;
+  padding-top: 2px;
   line-height: 1.5;
-}
-
-.pwa-modal-footer {
-  padding: 16px 20px;
-  border-top: 1px solid var(--free-border-color);
-  display: flex;
-  justify-content: flex-end;
 }
 </style>

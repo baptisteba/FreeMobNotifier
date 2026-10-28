@@ -1,17 +1,24 @@
 <template>
-  <div v-if="message" class="edit-modal-overlay" @click.self="onCancel">
-    <div class="edit-modal-container">
-      <div class="edit-modal-header">
-        <h3>Modifier le message programmé</h3>
-        <button class="edit-modal-close" @click="onCancel" aria-label="Fermer">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <div v-if="message" class="modal-overlay" @click.self="onCancel">
+    <form
+      class="modal-container"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="edit-modal-title"
+      @submit.prevent="onSave"
+      @keydown.esc="onCancel"
+    >
+      <div class="modal-header">
+        <h3 id="edit-modal-title">Modifier le message</h3>
+        <button type="button" class="icon-btn" @click="onCancel" aria-label="Fermer">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>
           </svg>
         </button>
       </div>
 
-      <div class="edit-modal-body">
+      <div class="modal-content">
         <div class="form-group">
           <label for="edit-content">Message</label>
           <textarea
@@ -19,25 +26,21 @@
             v-model="form.content"
             rows="4"
             maxlength="320"
+            autocapitalize="sentences"
             class="form-control"
             :class="{'is-invalid': overLimit}"
+            :aria-invalid="overLimit"
+            aria-describedby="edit-content-hint"
           ></textarea>
-          <div class="char-counter" :class="{'over-limit': overLimit}">
-            {{ sanitized.length }}/160
-            <span v-if="form.content.length !== sanitized.length" class="char-raw">
-              (saisi : {{ form.content.length }})
-            </span>
+          <div id="edit-content-hint" class="form-hint char-line">
+            <span v-if="overLimit" class="form-error">Trop long après conversion ASCII.</span>
+            <span v-else-if="sanitizedDiffers" class="sanitize-note">Accents retirés à l'envoi</span>
+            <span class="char-counter" :class="{'over-limit': overLimit}">{{ sanitized.length }}/160</span>
           </div>
-          <p v-if="overLimit" class="form-error">
-            Le message dépasse 160 caractères après conversion ASCII.
-          </p>
-          <p v-else-if="sanitizedDiffers" class="sanitize-preview">
-            Envoi : <em>{{ sanitized }}</em>
-          </p>
         </div>
 
         <div v-if="form.recurrence === 'none'" class="form-group">
-          <label for="edit-sendat">Date d'envoi</label>
+          <label for="edit-sendat">Date et heure d'envoi</label>
           <input
             id="edit-sendat"
             v-model="form.sendAt"
@@ -48,40 +51,27 @@
         </div>
 
         <template v-else>
-          <div class="form-row">
-            <div class="form-group">
-              <label for="edit-hour">Heure</label>
-              <input
-                id="edit-hour"
-                v-model.number="form.hour"
-                type="number"
-                min="0"
-                max="23"
-                class="form-control"
-              />
-            </div>
-            <div class="form-group">
-              <label for="edit-minute">Minute</label>
-              <input
-                id="edit-minute"
-                v-model.number="form.minute"
-                type="number"
-                min="0"
-                max="59"
-                class="form-control"
-              />
-            </div>
+          <div class="form-group">
+            <label for="edit-time">Heure d'envoi</label>
+            <input
+              id="edit-time"
+              v-model="timeValue"
+              type="time"
+              class="form-control"
+              required
+            />
+            <p v-if="showTimezone" class="form-hint">Fuseau horaire : {{ form.timezone }}</p>
           </div>
 
           <div v-if="form.recurrence === 'weekly'" class="form-group">
-            <label>Jours</label>
-            <div class="day-buttons">
+            <span class="form-label" id="edit-days-label">Jours</span>
+            <div class="chip-group" role="group" aria-labelledby="edit-days-label">
               <button
                 v-for="(short, idx) in weekdayShort"
                 :key="idx"
                 type="button"
-                class="day-btn"
-                :class="{ active: form.daysOfWeek.includes(idx) }"
+                class="chip day-chip"
+                :aria-pressed="form.daysOfWeek.includes(idx)"
                 :aria-label="weekdayFull[idx]"
                 :title="weekdayFull[idx]"
                 @click="toggleDay(idx)"
@@ -97,25 +87,25 @@
               id="edit-day-of-month"
               v-model.number="form.dayOfMonth"
               type="number"
+              inputmode="numeric"
+              pattern="[0-9]*"
               min="1"
               max="31"
               class="form-control"
             />
           </div>
-
-          <p class="tz-note">Fuseau horaire : {{ form.timezone }}</p>
         </template>
 
-        <p v-if="error" class="form-error">{{ error }}</p>
+        <p v-if="error" class="alert alert-error" role="alert">{{ error }}</p>
       </div>
 
-      <div class="edit-modal-footer">
-        <button class="btn btn-secondary" @click="onCancel" :disabled="saving">Annuler</button>
-        <button class="btn btn-primary" @click="onSave" :disabled="saving || !isValid">
-          {{ saving ? 'Enregistrement...' : 'Enregistrer' }}
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" @click="onCancel" :disabled="saving">Annuler</button>
+        <button type="submit" class="btn-primary" :disabled="saving || !isValid">
+          {{ saving ? 'Enregistrement…' : 'Enregistrer' }}
         </button>
       </div>
-    </div>
+    </form>
   </div>
 </template>
 
@@ -124,7 +114,7 @@ import { ref, computed, watch } from 'vue';
 import axios from 'axios';
 import { sanitizeMessage, MAX_SMS_LENGTH } from '../utils/sanitize.js';
 
-const weekdayShort = ['Di', 'Lu', 'Ma', 'Me', 'Je', 'Ve', 'Sa'];
+const weekdayShort = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
 const weekdayFull = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
 
 const toLocalInputValue = (date) => {
@@ -178,6 +168,21 @@ export default {
       if (set.has(idx)) set.delete(idx); else set.add(idx);
       form.value.daysOfWeek = [...set].sort();
     };
+
+    // Single native time picker mapped onto hour/minute
+    const timeValue = computed({
+      get: () => `${String(form.value.hour ?? 0).padStart(2, '0')}:${String(form.value.minute ?? 0).padStart(2, '0')}`,
+      set: (val) => {
+        if (!val) return;
+        const [h, m] = val.split(':').map(Number);
+        form.value.hour = h;
+        form.value.minute = m;
+      }
+    });
+
+    const showTimezone = computed(() =>
+      form.value.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone
+    );
 
     const sanitized = computed(() => sanitizeMessage(form.value.content));
     const sanitizedDiffers = computed(() =>
@@ -245,6 +250,8 @@ export default {
       sanitizedDiffers,
       overLimit,
       minDateTime,
+      timeValue,
+      showTimezone,
       weekdayShort,
       weekdayFull,
       toggleDay,
@@ -256,91 +263,16 @@ export default {
 </script>
 
 <style scoped>
-.edit-modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+.char-line {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 2000;
-  padding: 16px;
-}
-
-.edit-modal-container {
-  background: var(--free-card-background);
-  color: var(--free-text-color);
-  border-radius: 12px;
-  width: 100%;
-  max-width: 500px;
-  max-height: 90vh;
-  overflow-y: auto;
-  box-shadow: 0 4px 24px var(--free-shadow);
-}
-
-.edit-modal-header {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--free-border-color);
-}
-
-.edit-modal-header h3 {
-  margin: 0;
-  font-size: 1.1rem;
-}
-
-.edit-modal-close {
-  background: transparent;
-  border: none;
-  color: var(--free-text-color-secondary);
-  cursor: pointer;
-  padding: 4px;
-  min-width: 44px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.edit-modal-body {
-  padding: 20px;
-}
-
-.edit-modal-footer {
-  display: flex;
-  gap: 12px;
-  justify-content: flex-end;
-  padding: 16px 20px;
-  border-top: 1px solid var(--free-border-color);
-}
-
-.form-group {
-  margin-bottom: 16px;
-}
-
-.form-group label {
-  display: block;
-  font-size: 0.9rem;
-  margin-bottom: 6px;
-  color: var(--free-text-color-secondary);
-}
-
-.form-row {
-  display: flex;
-  gap: 12px;
-}
-
-.form-row .form-group {
-  flex: 1;
+  align-items: baseline;
+  gap: var(--space-2);
 }
 
 .char-counter {
-  text-align: right;
-  font-size: 0.75rem;
-  color: var(--free-text-color-secondary);
-  margin-top: 4px;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 
 .char-counter.over-limit {
@@ -348,68 +280,16 @@ export default {
   font-weight: 600;
 }
 
-.char-raw {
-  font-weight: 400;
-  margin-left: 4px;
-  color: var(--free-text-color-secondary);
+.char-line .form-error {
+  margin: 0;
 }
 
-.sanitize-preview {
-  font-size: 0.8rem;
-  color: var(--free-text-color-secondary);
-  margin: 4px 0 0;
-  padding: 6px 10px;
-  background: var(--free-background-color);
-  border-radius: 6px;
-  border: 1px dashed var(--free-border-color);
-  overflow-wrap: anywhere;
+.day-chip {
+  padding: 0;
+  width: var(--tap-size);
 }
 
-.day-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.day-btn {
-  min-width: 44px;
-  min-height: 44px;
-  border-radius: 8px;
-  border: 1px solid var(--free-border-color);
-  background: var(--free-card-background);
-  color: var(--free-text-color);
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.day-btn.active {
-  background: var(--free-primary-color);
-  color: #fff;
-  border-color: var(--free-primary-color);
-}
-
-.tz-note {
-  font-size: 0.8rem;
-  color: var(--free-text-color-secondary);
-  margin-top: 4px;
-}
-
-.form-error {
-  color: var(--free-error-color);
-  font-size: 0.9rem;
-  margin-top: 8px;
-}
-
-@media (max-width: 480px) {
-  .edit-modal-container {
-    box-shadow: 0 4px 12px var(--free-shadow);
-  }
-  .edit-modal-footer {
-    flex-direction: column-reverse;
-  }
-  .edit-modal-footer .btn {
-    width: 100%;
-  }
+.alert {
+  margin-top: var(--space-2);
 }
 </style>
