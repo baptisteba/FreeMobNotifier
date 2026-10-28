@@ -5,12 +5,41 @@ const { sanitizeMessage, MAX_SMS_LENGTH } = require('../../shared/sanitize');
 const API_URL = 'https://smsapi.free-mobile.fr/sendmsg';
 const MAX_RETRIES = 5;
 const RETRY_DELAY_BASE = 2000; // 2 seconds base delay
+const REQUEST_TIMEOUT = 15000;
+// Free Mobile throttles bursts: requests fired back-to-back (or in parallel)
+// stall or come back 402. Every call goes through one queue spaced by this gap.
+const MIN_SEND_INTERVAL = 5000;
+// Scheduler-level retry delays (indexed by retryCount - 1): spread over ~2h so
+// a short Free Mobile outage doesn't burn every attempt in a few minutes.
+const SCHEDULED_RETRY_DELAYS = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000, 60 * 60_000];
 
 /**
  * Wait for a specified delay
  * @param {number} ms - Milliseconds to wait
  */
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+let sendQueue = Promise.resolve();
+let lastRequestAt = 0;
+
+/**
+ * Serialize calls to the Free Mobile API and space them by MIN_SEND_INTERVAL.
+ * @param {string} url - Full request URL
+ */
+const queuedGet = (url) => {
+  const run = async () => {
+    const wait = lastRequestAt + MIN_SEND_INTERVAL - Date.now();
+    if (wait > 0) await delay(wait);
+    try {
+      return await axios.get(url, { timeout: REQUEST_TIMEOUT });
+    } finally {
+      lastRequestAt = Date.now();
+    }
+  };
+  const result = sendQueue.then(run, run);
+  sendQueue = result.catch(() => {});
+  return result;
+};
 
 /**
  * Determine if an error is retryable
@@ -34,6 +63,14 @@ const computeBackoffMs = (statusCode, retryCount) => {
   }
   const jitter = Math.floor(Math.random() * 1000);
   return RETRY_DELAY_BASE * Math.pow(2, retryCount) + jitter;
+};
+
+/**
+ * Delay before the scheduler retries a failed message (retryCount >= 1).
+ */
+const computeScheduledRetryMs = (statusCode, retryCount) => {
+  const base = SCHEDULED_RETRY_DELAYS[Math.min(retryCount, SCHEDULED_RETRY_DELAYS.length) - 1] || SCHEDULED_RETRY_DELAYS[0];
+  return Math.max(base, computeBackoffMs(statusCode, retryCount)) + Math.floor(Math.random() * 15_000);
 };
 
 /**
@@ -107,9 +144,7 @@ const sendSMS = async (message, retryCount = 0) => {
       msg: sanitizedMessage
     });
 
-    const response = await axios.get(`${API_URL}?${params.toString()}`, {
-      timeout: 30000 // 30 second timeout
-    });
+    const response = await queuedGet(`${API_URL}?${params.toString()}`);
 
     // Success - API returns 200 with empty body
     return {
@@ -129,7 +164,7 @@ const sendSMS = async (message, retryCount = 0) => {
       statusCode = error.response.status;
       errorMessage = getErrorMessage(statusCode);
     } else if (error.request) {
-      errorMessage = 'No response from server (network error)';
+      errorMessage = `No response from server (network error${error.code ? `: ${error.code}` : ''})`;
       statusCode = 0; // Network error
     } else {
       errorMessage = error.message;
@@ -203,9 +238,7 @@ const sendSMSOnce = async (message) => {
       msg: sanitizedMessage
     });
 
-    const response = await axios.get(`${API_URL}?${params.toString()}`, {
-      timeout: 30000
-    });
+    const response = await queuedGet(`${API_URL}?${params.toString()}`);
 
     return {
       success: true,
@@ -223,7 +256,7 @@ const sendSMSOnce = async (message) => {
       statusCode = error.response.status;
       errorMessage = getErrorMessage(statusCode);
     } else if (error.request) {
-      errorMessage = 'No response from server (network error)';
+      errorMessage = `No response from server (network error${error.code ? `: ${error.code}` : ''})`;
     } else {
       errorMessage = error.message;
     }
@@ -244,5 +277,6 @@ module.exports = {
   sanitizeMessage,
   isRetryableError,
   computeBackoffMs,
+  computeScheduledRetryMs,
   MAX_RETRIES
 };

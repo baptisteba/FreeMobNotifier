@@ -45,7 +45,7 @@ No test suite exists — `npm test` intentionally fails.
 - `services/freeMobileService.js` — Two send functions: `sendSMS()` (used for immediate user-triggered sends, does its own exponential-backoff retries up to `MAX_RETRIES=5`) and `sendSMSOnce()` (used by the scheduler, single attempt, lets the scheduler own retry state). Both run `sanitizeMessage()` first to strip accents and non-ASCII characters before hitting the Free Mobile API, which is sensitive to encoding. Retryability is derived from HTTP status: 500/402/0 retryable; 400/403 not.
 - `services/schedulerService.js` — Three cron jobs:
   - Every minute: finds pending one-time messages due, plus all pending recurring messages, and calls `shouldSendRecurringMessage()` to gate on hour/minute/day match.
-  - Every 5 minutes: retries `status: 'failed'` messages up to `MAX_RETRIES`.
+  - Every minute: retries `status: 'failed'` messages whose `retryAfter` has passed, up to `MAX_RETRIES` (delays spread over ~2h via `computeScheduledRetryMs`).
   - Daily at midnight: deletes `sent`/`error` non-recurring messages older than 30 days.
 - `models/Message.js`, `models/Setting.js` — Thin class wrappers over `dbService` that mimic a Mongoose-ish API (`find`, `findById`, `save`, `deleteMany`). Not a real ORM — reading these is the fastest way to see the persisted shape.
 
@@ -55,6 +55,8 @@ This is the part most likely to trip you up:
 - **One-time messages**: `status: 'pending'` → `'sent'` (or `'failed'` → `'error'` after retries). The same document is mutated in place.
 - **Recurring messages**: the original document stays `status: 'pending'` forever so the cron can re-fire it. Each successful send inserts a **new** document with `status: 'sent'`, `recurrence: 'none'`, and `originalRecurringMessageId` pointing back to the template. The History view shows the `sent` documents; the Scheduled view shows the `pending` recurring templates. Do not "fix" the recurring message by flipping it to `sent` after send — that will break the schedule.
 - `shouldSendRecurringMessage()` also guards against double-send within a 60-minute window via `lastSent`.
+- When a recurring send fails, the template stays `pending` (only `lastSent`/`error` change) and a one-time copy with `status: 'failed'` (or `'error'`) and `originalRecurringMessageId` carries the retries.
+- Every Free Mobile call goes through `queuedGet()` in `freeMobileService.js`: one request at a time, spaced by `MIN_SEND_INTERVAL` (Free stalls/402s on bursts). Several messages due at the same minute are therefore sent sequentially, and cron ticks skip while the previous run is still active (`runExclusive`).
 
 ### Client (`src/client`)
 - Vue 3 + Vue Router + Vite. Four routes: `/` (Home: send-now + schedule tabs), `/scheduled`, `/history`, `/settings`.
